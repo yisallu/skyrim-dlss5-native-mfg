@@ -25,11 +25,36 @@ Unified GPU selection: family=conflict; restart required
 - 2026-10-21：SR 310.9.16 + MFG Unlocker 1.6.1 → 黑屏（当时误判为 310.9.16 / Preset M）。
 - 2026-10-24：SR **310.5.2** + MFG Unlocker 1.6.1 → 同样黑屏。
 - 2026-11-10：SR 310.9.16 + MFG Unlocker 1.7.0 → 黑屏；用 [`scripts/Patch-MFGUnlockerConflict.ps1`](../scripts/Patch-MFGUnlockerConflict.ps1) 修补后 → `upscale ok: true`，NR 运行，3X 生效。
-- 只有 RTX40MFGCore 1.2（没有这段逻辑）的旧组合一直正常。
+- 2026-11-27（新触发途径）：升级到 2026-11 月新版 `OptiScaler`（实测 `dashdogy/OptiScaler@mfgunlocker-v1.7.2`, commit `7f382da`）→ **同样只剩 UI、3D 全黑、每帧 `BAD00001`**。原因是新版在 `LibraryLoad_Hooks.cpp` 将 `HookOriginalNvngxOnly` 改为 `!pathInsideExePath`，拦截了系统 `_nvngx.dll`，把 CS 侧 D3D11 `sl.common.dll` 误导回 `OptiScaler.dll`，使同一个 `nvngx_dlss.dll (310.9.16)` 先跑 `NGXCubinD3D12::Init` 又被 `NGXCubinD3D11::Init` 污染上下文；同时新版还会拦截本地 `sl.dlss_g.dll`，令 MFG Unlocker 报 `DLSS-G wrapper resolver returned a foreign entry, skipping its detour`。同期测试未修补的 **MFG Unlocker `v1.7.2`（`1.7.2.19`）** 也会对 CS 侧 D3D11 `sl.interposer.dll (2.10.3)` 的 `slSetD3DDevice`（`targetRva=0x76C0`）重新触发 `family=conflict`（`gpuSelectionFailure=201`），把 4070 锁死在 2X（`forcedMaximumMultiplier=2`, `patchedNgxCandidates=0`）。
+- 只有 RTX40MFGCore 1.2（没有这段逻辑）与修补版 MFG Unlocker 1.7.0 + `v0.2.0-dlssnr` 系列 `OptiScaler.dll` 一直正常。
 
-处理：用修补脚本生成 `MFGUnlocker.asi`，或退回 RTX40MFGCore 1.2 + DLSSG 310.7.0 + FG Streamline 2.12.0 的基线。**换预设、换 SR 版本、开 Spoofing 都修不了这个问题。**
+处理：使用修补版 MFG Unlocker 1.7.0（[`scripts/Patch-MFGUnlockerConflict.ps1`](../scripts/Patch-MFGUnlockerConflict.ps1)）搭配 `v0.2.0-dlssnr` 系列 `OptiScaler.dll`，并确保 `OptiScaler\plugins\` 下**不要放置 `nvngx_dlssnr.dll`**；或退回 RTX40MFGCore 1.2 + DLSSG 310.7.0 + FG Streamline 2.12.0 的基线。**换预设、换 SR 版本、开 Spoofing 都修不了这个问题。**
 
-若没有 `family=conflict` 却仍是 `BAD00001`，才继续按版本组合排查，并保留本轮两份日志。
+若没有 `family=conflict` 且日志中也无 `NGXCubinD3D11::Init` 交叉污染却仍是 `BAD00001`，才继续按版本组合排查，并保留本轮两份日志。
+
+## 切屏冻结、`RSYNC: NVCPL 'Force ON'` 与着色器编译假死
+
+如果游戏并非黑屏，而是在切屏回焦或加载场景后彻底停止出帧（且 `OptiScaler.log` 末尾停在 `RSYNC`），先查两件事：
+
+1. **驱动强制垂直同步触发 `RSYNC` 死锁**：
+   - 日志特征：
+     ```text
+     RSYNC: GSYNC FS OFF is 1, VSync enabled is 1, DRS VSync mode is Force ON, fullscreen iFlip is 1
+     RSYNC: Blocked for warmup for 50 ms
+     ```
+   - 原因：无边框窗口下若 G-SYNC 实际未接管（例如只勾了全屏 G-SYNC，或挂载虚拟屏/串流屏），而 NVIDIA 控制面板又给 `SkyrimSE.exe` 强制锁了 **垂直同步 = 开 (`Force ON`)**，切屏回焦时会触发 Streamline `RSYNC` 强同步并在 DX11→DX12 + 3X MFG 队列下憋死。
+   - 处理：将 NVIDIA 控制面板 `SkyrimSE.exe` 的 **垂直同步** 改为 **“使用 3D 应用程序设置”**（或关）；`SkyrimPrefs.ini` 设 `iVSyncPresentInterval=0`；`SSEDisplayTweaks.ini` 设 `SwapBufferCount=3`、`MaxFrameLatency=0`（避免与 Streamline 动态 `SetMaximumFrameLatency` 互抢）。若显示器支持 G-SYNC，勾选 **“为窗口和全屏模式启用”**。
+2. **CS 2.0 / Bottled Shaders 着色器编译爆内存假死**：
+   - 在 6 核 CPU + 16 GB RAM 机器上，CS 2.0 / BS 2.0.3 默认 12 线程并发编译多个大型 `PhysicalSky\Volumetrics.cs.hlsl` 着色器会瞬间吃光内存导致系统剧烈换页、看似永久冻结（进度条长期停在 `0`）。
+   - 处理：在 `SettingsUser.json` 的 `Advanced` 中把 `Compiler Threads` 降为 `4`、`Background Compiler Threads` 降为 `2`，并先在主菜单静候编译落盘后再读档或切屏。
+
+## 升级 CS 2.0 / Bottled Shaders 后 3X MFG 反复重置或输出超过刷新率
+
+- **关闭 `Reverse Z-Buffer`**：BS 2.0.3 默认开启 `Reverse Z-Buffer`，会将深度缓冲翻倍为 64-bit 并反转深度，向 OptiScaler 传入 `DepthInverted: true` 且加大 12 GB 显存压力。在 `SettingsUser.json` 中设 `"Reverse Z-Buffer": { "EnableReverseZ": false }`。
+- **确保 `[DLSSG] UseGamesReflexMarkers = false`**：设为 `true` 会导致 CS 2.0 与 OptiScaler 的双 Streamline Reflex 帧号失步，狂刷 `Frame count jumped too much!` 与 `eDLSSGStatusFailReflexNotDetectedAtRuntime`。
+- **3X MFG 精准防超刷限帧**：关闭驱动强制 VSync 后，未限帧的 3X MFG 输出很容易超过屏幕刷新率。`SSEDisplayTweaks.ini` 的 `[Render] FramerateLimit` Hook 在引擎 DX11 `Present`（位于 OptiScaler 桥接与 DLSS-G 之前），因此限制的是 **原生帧率（Base FPS）**，输出 = `FramerateLimit × 3`：
+  - 按 `floor((刷新率 - 余量) / 3)` 设置（例如 130 Hz 设 `42` → 126 FPS；144 Hz 设 `46` → 138 FPS），并保持 `UIFramerateLimit=0` 使菜单同样不超刷。
+  - `OptiScaler.ini` 的 `[Framerate] FramerateLimit` 走 Reflex 限制总输出帧率，在 Ada + MFG Unlocker + `DisableFlipMetering=true` + `UseGamesReflexMarkers=false` 下需实测 OSD 确认计帧倍率，不如 `SSEDisplayTweaks` 限原生帧确定。
 
 ## 游戏卡死（未响应），但不是黑屏
 

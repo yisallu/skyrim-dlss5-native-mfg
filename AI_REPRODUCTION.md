@@ -20,16 +20,23 @@ RTX 4070 不可能使用本仓库记录的非官方路线。
 前提未满足。不要虚构下载来源，不下载来源不明的模型，不把 SR/RR 文件改名充数。
 
 严格固定版本和哈希，保留现有 CS Streamline，独立部署 FG Streamline。
+若使用 310.9.16 + MFG Unlocker 1.7.0，必须先用 scripts/Patch-MFGUnlockerConflict.ps1
+生成单字节修补副本；不要盲目升级 2026-11 月新版上游 OptiScaler（如 7f382da）或
+未修补的 MFG Unlocker 1.7.2，也不要把 nvngx_dlssnr.dll 放进 OptiScaler\plugins\。
+若用户使用 CS 2.0 / Bottled Shaders 2.0.3，需关闭 Reverse Z-Buffer、保持
+UseGamesReflexMarkers=false、避免 NVIDIA 控制面板对 SkyrimSE.exe 强制开垂直同步，
+3X 限帧优先用 SSEDisplayTweaks.ini 限制原生帧率（floor((刷新率 - 余量) / 3)）。
 只有在游戏正常退出后才能修改 DLL/设置。先备份，先跑通 NR-only，
-再加载 v1.2 Core 并请求 3X。不要操作存档、驱动、注册表或安全设置。
+再加载修补版 1.7.0（或回退基线 v1.2 Core）并请求 3X。不要操作存档、驱动、注册表或安全设置。
 
 不要整包运行 dlss-unlocked 安装器，不运行 setup_windows.bat 或签名覆盖 reg。
 遵循 MO2 布局，优先使用本机已验证兼容的 SKSE preloader。
 不要覆盖其他代理 DLL，不叠加两个 ASI Core，不启用 CS 内置 FSR FG。
 
-分别验证 NR Dispatch 与原生 MFG。核对当前 PID/心跳、NVIDIA FG 提供者、
-Ada midpoint 修正、appliedMultiplier、actualFramesPresented、dlssgStatus、
-持续增长的 NGX 时间请求。FPS 或 Active 勾选不能单独作证。
+分别验证 NR Dispatch（若启用）与原生 MFG。核对当前 PID/心跳、NVIDIA FG 提供者、
+gpuSelectionFailure==0（无 family=conflict）、Ada midpoint 修正、appliedMultiplier、
+actualFramesPresented、dlssgStatus（1.7.0 对应 RTXMFG-Universal.status.json，
+1.2 对应 RTX40MFG-Universal.status.json）。FPS 或 Active 勾选不能单独作证。
 
 对红色 OFF 不预设结论：此仓库记录过 UI/底层不一致，但不是所有 OFF 都是误报。
 如果无法确认，保留日志并报告未确认；不通过换成 FSR 来伪装完成目标。

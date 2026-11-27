@@ -1,6 +1,6 @@
 # 上古卷轴 5 SE：DLSS 5 神经渲染 + NVIDIA 原生 3X MFG
 
-基于 **RTX 4070 + Community Shaders + MO2** 的一次实际运行记录，整理可供人和其他 AI 重现的安装方法。原始验证：**2026-09-05**；310.9.16 + MFG Unlocker 1.7.0 更新：**2026-11-10**。
+基于 **RTX 4070 + Community Shaders / Bottled Shaders + MO2** 的实际运行记录，整理可供人和其他 AI 重现的安装方法。原始验证：**2026-09-05**；310.9.16 + MFG Unlocker 1.7.0 修补：**2026-11-10**；CS 2.0 / Bottled Shaders 2.0.3 适配、新版升级避坑与 3X 限帧/防死锁：**2026-11-27**。
 
 这里的“DLSS 5”指 `OptiScaler_DLSSNR` 调用的 NVIDIA Neural Rendering 模型后处理；不是 Bethesda 或 NVIDIA 为 Skyrim 发布的官方集成。MFG 使用 NVIDIA 的 `nvngx_dlssg.dll`，**不是 DLSSG-to-FSR3、Arturs、Nukem 或 XeFG 替代方案**。4070 上的解锁、DX11 桥接和神经渲染组合都属于非官方实验配置。
 
@@ -12,6 +12,53 @@ English: This is a version-pinned, experimental Skyrim SE reproduction guide for
 - 版本、下载地址、SHA256：[versions.json](versions.json)
 - 问题排查：[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)
 - 脱敏验证记录：[evidence/session-summary.json](evidence/session-summary.json)
+
+## 2026-11-27 更新：CS 2.0 / Bottled Shaders 2.0.3 适配、升级避坑与 3X 限帧防死锁
+
+在同机（RTX 4070 12 GB、驱动 621.14、Skyrim SE 1.5.97 / SKSE 2.0.20）从旧版 CS 1.9 升级到 **Bottled Shaders 2.0.3**（Community Shaders 2.0 管线，内置 Upscaling 1.5.0）后，重新验证了整套 **310.9.16 + 修补版 MFG Unlocker 1.7.0 + 3X MFG** 链路，并踩实了四个新坑：
+
+### 1. 不要盲升新版 OptiScaler 与未修补的 MFG Unlocker 1.7.2
+
+实测在 Skyrim 的**双 Streamline 架构**（CS 侧 D3D11 `2.10.3` + OptiScaler 侧 D3D12 `2.14.16`）下，以下两个新版本存在硬回归：
+
+- **2026-11 月新版 `OptiScaler`（实测 `dashdogy/OptiScaler@mfgunlocker-v1.7.2`，commit `7f382da`）→ 只剩 UI、3D 世界全黑**：
+  - 上游在 `LibraryLoad_Hooks.cpp` 将 `HookOriginalNvngxOnly` 判定改为 `!pathInsideExePath`，拦截了系统驱动目录下的 `_nvngx.dll`，把 CS 侧的 D3D11 `sl.common.dll` 误导回 `OptiScaler.dll`。
+  - 结果 `nvngx_dlss.dll (310.9.16)` 先执行 `NGXCubinD3D12::Init`，紧接着被 `NVSDK_NGX_D3D11_Init_ProjectID` → `NGXCubinD3D11::Init` 污染上下文；进世界后连续每帧报 `DLSSFeatureDx12::EvaluateInternal _EvaluateFeature result: BAD00001`，`IFeature_Dx11wDx12::Evaluate` 跳过画面回拷，导致 3D 全黑只剩 2D UI。
+  - 同时新版会拦截本地 `sl.dlss_g.dll`，令 MFG Unlocker 报 `DLSS-G wrapper resolver returned a foreign entry, skipping its detour`。
+  - 另外，**不要把 `nvngx_dlssnr.dll` 放到 `OptiScaler\plugins\`**（企图走 MFG Unlocker 内建 DLSS 5 入口）：它会误按原生 DX12 游戏去钩 OptiScaler D3D12 导出。
+- **未修补的 `MFG Unlocker v1.7.2`（FileVersion `1.7.2.19`）→ 再次触发 `family=conflict` 并把 RTX 4070 锁死在 2X**：
+  - `1.7.2` 对 CS 侧 D3D11 `sl.interposer.dll (2.10.3)` 的 `slSetD3DDevice`（`targetRva=0x76C0`）重新触发 `Unified GPU selection: family=conflict; restart required`（`gpuFamily=3`, `gpuSelectionFailure=201`），强制降级为 `forcedMaximumMultiplier=2`、`safeMaximumMultiplier=2`、`patchedNgxCandidates=0`。
+
+**当前最稳黄金组合仍固定为**：`nvngx_dlss.dll` / `nvngx_dlssg.dll` / `nvngx_dlssnr.dll` **310.9.16** + FG Streamline **2.14.16** + 单字节修补版 **MFG Unlocker 1.7.0** + **`v0.2.0-dlssnr` 系列 `OptiScaler.dll`**。
+
+### 2. CS 2.0 / Bottled Shaders 2.0.3 适配要点
+
+- **MO2 覆盖顺序**（从低到高，靠后覆盖靠前）：
+  `Upscaling 1.4.0`（保留 `OptiScaler.dll` 与伴随库）→ `Bottled Shaders 2.0.3 / CS 2.0`（让新版 `Shaders\Upscaling\*` 覆盖旧 HLSL）→ `DLSS5 MFG 覆盖模组`（提供 `310.9.16` 三件套、FG Streamline `2.14.16`、`OptiScaler.ini` 与修补版 `MFGUnlocker.asi`）→ `NAT.ENB` → `NAT.CS III`。旧版 CS AIO 禁用但保留目录作回滚。
+- **关闭 `Reverse Z-Buffer`**：在 `SettingsUser.json` 中设 `"Reverse Z-Buffer": { "EnableReverseZ": false }`。BS 2.0.3 默认开启 Reverse-Z，会把主深度缓冲转为 64-bit 并反转深度，既增加 12 GB 显存带宽压力，也会向 OptiScaler 传入 `DepthInverted: true` 引发桥接异常。
+- **必守 `[DLSSG] UseGamesReflexMarkers = false`**：在 `OptiScaler.ini` 中若误改为 `true`，会与 CS 2.0 / BS 2.0.3 的 Streamline Reflex 帧号失步，大量报 `IFGFeature::StartNewFrame Frame count jumped too much!` 与 `eDLSSGStatusFailReflexNotDetectedAtRuntime`，拖垮 3X 帧生成。
+- **超分质量与 DLSS 5 按需开关**：BS 2.0.3 将 Balanced 档默认回退为 DLSS 4（Preset K）；在 `SettingsUser.json` 中改用 Quality（`qualityMode: 1`，`1706×1066 → 2560×1600`）+ 强制 DLSS 4.5 Preset M（`presetDLSS: 4`）+ 适度锐化（`sharpnessEnabledDLSS: true`, `0.35`）可兼顾清晰度与喂给 3X MFG 的原生帧率。追求高帧率时可在 `[DlssNr]` 设 `Enabled = false`，需要体验 DLSS 5 神经渲染时再在 OptiScaler 菜单中随时勾选启用 `310.9.16` 模型。
+
+### 3. 3X MFG 防切屏冻结（VSync / G-SYNC）与精准限帧
+
+- **禁止 NVIDIA 控制面板对 `SkyrimSE.exe` 强制开垂直同步**：在无边框窗口模式下，若 G-SYNC 未实际接管（日志出现 `RSYNC: GSYNC FS OFF is 1`），驱动级 **`垂直同步 = 开 (Force ON)`** 在切屏回焦时会触发 `RSYNC: NVCPL 'Force ON' → Flush → Blocked for warmup`，极易把 OptiScaler DX11→DX12 + 3X MFG 队列永久锁死。请将驱动 `SkyrimSE.exe` 垂直同步改为 **“使用 3D 应用程序设置”**（或关），同步游戏 `SkyrimPrefs.ini` `iVSyncPresentInterval=0`，并在 `SSEDisplayTweaks.ini` 设 `SwapBufferCount=3`、`MaxFrameLatency=0`。
+- **3X MFG 防超刷限帧公式**：`SSEDisplayTweaks.ini` 的 `[Render] FramerateLimit` Hook 在引擎 DX11 `Present`（位于 OptiScaler 桥接与 DLSS-G **之前**），限制的是 **原生帧率（Base FPS）**，实际输出 = `FramerateLimit × 3`。按 `floor((屏幕刷新率 - 安全余量) / 3)` 设置即可稳稳压在刷新率以内（实测 130 Hz 设 `42` → `126 FPS`；144 Hz 设 `46` → `138 FPS`，配合 `UIFramerateLimit=0` 使菜单同样不超刷）。
+
+### 4. 2026-11-27 实测状态摘录与状态脚本更新
+
+本轮状态文件位于 `<游戏根目录>\RTXMFG-Universal.status.json`（MFG Unlocker 1.7.0 默认 `intervalLoggingEnabled=false`）：
+
+```text
+activeProviderPath       = ...\Data\SKSE\Plugins\OptiScaler\streamline\nvngx_dlssg.dll (310.9.16)
+gpuSelectionFailure      = 0 (Ada SM89)
+dlssSrRunning            = true (1706x1066 -> 2560x1600, quality=2)
+applied                  = true, appliedMode = fixed, appliedMultiplier = 3
+actualFramesPresented    = 3, dlssgStatus = 0
+setOptionsCalls          = 14663, getStateCalls = 14657
+midpointReadyAtFirstCreate = true, backportReadyAtCreate = true
+```
+
+[`scripts/Read-MfgStatus.ps1`](scripts/Read-MfgStatus.ps1) 已同步更新，默认接受 `310.7.0` 与 `310.9.16` 两个实测提供者版本，支持 MFG Unlocker 1.7.0 的 `intervalLoggingEnabled=false` 遥测口径，并在检测到 `gpuSelectionFailure != 0`（如未修补 `1.7.2` 的 `family=conflict`）时直接报 `gpu-selection-conflict`。
 
 ## 2026-11-10 更新：310.9.16 全套 + MFG Unlocker 1.7.0（含单字节修补）
 

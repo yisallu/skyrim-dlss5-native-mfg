@@ -27,8 +27,16 @@ try {
     }
 
     $manifest = Get-Content -LiteralPath (Join-Path $root 'versions.json') -Raw | ConvertFrom-Json
-    foreach ($entry in @($manifest.downloads) + @($manifest.files)) {
+    foreach ($entry in @($manifest.downloads) + @($manifest.files) + @($manifest.update20261110.downloads) + @($manifest.update20261110.files)) {
         Assert ($entry.sha256 -cmatch '^[a-f0-9]{64}$') 'Valid lowercase SHA256 fingerprint'
+    }
+    foreach ($entry in @($manifest.update20261127.incompatibleTested)) {
+        if ($null -ne $entry.PSObject.Properties['archiveSha256']) {
+            Assert ($entry.archiveSha256 -cmatch '^[a-f0-9]{64}$') 'Valid lowercase archive SHA256 fingerprint'
+        }
+        if ($null -ne $entry.PSObject.Properties['binarySha256']) {
+            Assert ($entry.binarySha256 -cmatch '^[a-f0-9]{64}$') 'Valid lowercase binary SHA256 fingerprint'
+        }
     }
     $evidence = Get-Content -LiteralPath (Join-Path $root 'evidence\session-summary.json') -Raw | ConvertFrom-Json
     Assert ($evidence.status.appliedMultiplier -eq 3) 'Historical evidence records 3X'
@@ -147,6 +155,30 @@ try {
     $state.activeProviderPath = 'C:\Example\dlssg_to_fsr3.dll'
     Save-Fixture
     Assert (!(& $reader -StatusPath $statusFile -Historical).TelemetryConsistent) 'Replacement provider fails'
+    $state.activeProviderPath = 'C:\Example\Data\SKSE\Plugins\OptiScaler\streamline\nvngx_dlssg.dll'
+    $state.activeProviderVersionMinor = 9
+    $state.activeProviderVersionBuild = 16
+    $state.intervalLoggingEnabled = $false
+    $state.intervalValidSamples = 0
+    $state.intervalLastCount = 0
+    $state.setOptionsCalls = 14663
+    $state.getStateCalls = 14657
+    $state.applied = $true
+    $state.gpuSelectionFailure = 0
+    Save-Fixture
+    $result = & $reader -StatusPath $statusFile -Historical
+    Assert ($result.TelemetryConsistent -and $result.ProviderVersion -eq '310.9.16') '310.9.16 + MFG Unlocker 1.7.0 telemetry passes'
+    $state.gpuSelectionFailure = 201
+    Save-Fixture
+    $result = & $reader -StatusPath $statusFile -Historical
+    Assert (!$result.TelemetryConsistent -and ($result.Reasons -contains 'gpu-selection-conflict')) 'GPU family=conflict fails'
+    $state.gpuSelectionFailure = 0
+    $state.activeProviderVersionMinor = 5
+    $state.activeProviderVersionBuild = 2
+    Save-Fixture
+    Assert (!(& $reader -StatusPath $statusFile -Historical).TelemetryConsistent) 'Untested provider version fails'
+    $state.activeProviderVersionMinor = 7
+    $state.activeProviderVersionBuild = 0
     $state.bridgeReady = 'false'
     Save-Fixture
     Assert-Throws { & $reader -StatusPath $statusFile -Historical } 'String booleans do not pass'

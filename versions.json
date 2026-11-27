@@ -170,5 +170,62 @@
       "dlssgStatus": 0,
       "midpointReadyAtFirstCreate": true
     }
+  },
+  "update20261127": {
+    "recordedDate": "2026-11-27",
+    "scope": "Same RTX 4070 12 GB machine, driver 621.14, Skyrim SE 1.5.97 / SKSE 2.0.20, upgraded from CS 1.9 to Bottled Shaders 2.0.3 (CS 2.0 pipeline with Upscaling 1.5.0). Not a general compatibility guarantee.",
+    "tested": {
+      "communityShadersBranch": "Bottled Shaders 2.0.3 (CommunityShaders.dll 2.0.0.0)",
+      "dlssSuperResolution": "310.9.16",
+      "nativeFgStreamline": "2.14.16",
+      "nativeFgProvider": "310.9.16",
+      "neuralRenderingModel": "310.9.16 (Ada-compatible modified runtime; kept ready in OptiScaler/DLSSNR for on-demand toggle, default Disabled for performance)",
+      "mfgUnlocker": "1.7.0 (FileVersion 1.7.0.1145) + one-byte conflict patch",
+      "optiScaler": "v0.2.0-dlssnr series (local zhCN build 9737616-zhCN; keeps Skyrim dual-Streamline isolation)",
+      "dlssQualityMode": "Quality (qualityMode=1, 1706x1066 -> 2560x1600) + DLSS 4.5 Preset M (presetDLSS=4) + sharpness 0.35",
+      "reverseZBuffer": false,
+      "useGamesReflexMarkers": false,
+      "nvcplVsync": "Application-controlled (not Force ON)",
+      "sseDisplayTweaksSwapBufferCount": 3,
+      "sseDisplayTweaksMaxFrameLatency": 0,
+      "sseDisplayTweaksBaseFpsCap": "42 for 130 Hz (42x3 = 126 FPS); 46 for 144 Hz (46x3 = 138 FPS)",
+      "multiplier": 3
+    },
+    "incompatibleTested": [
+      {
+        "component": "MFG Unlocker v1.7.2 (unpatched)",
+        "tag": "v1.7.2",
+        "archiveName": "MFGUnlocker-v1.7.2.zip",
+        "archiveSha256": "e002d624e3e7ba5cedab7211043c096fe8f555c30ff43500235a0686c7893f22",
+        "binaryName": "MFGUnlocker.dll",
+        "binaryVersion": "1.7.2.19",
+        "binarySha256": "a9b1c01727fa72763bef8f604e44ec165ce1c98272de00719572b766a11cf28f",
+        "reason": "Hooks CS D3D11 sl.interposer.dll (2.10.3) slSetD3DDevice (targetRva=0x76C0) and triggers Unified GPU selection: family=conflict (gpuFamily=3, gpuSelectionFailure=201), capping RTX 4070 to 2X (forcedMaximumMultiplier=2, patchedNgxCandidates=0)."
+      },
+      {
+        "component": "dashdogy/OptiScaler mfgunlocker-v1.7.2 (Nov 2026 upstream)",
+        "tag": "mfgunlocker-v1.7.2",
+        "commit": "7f382da",
+        "reason": "LibraryLoad_Hooks.cpp (!pathInsideExePath) intercepts system _nvngx.dll and routes CS D3D11 sl.common.dll back into OptiScaler, contaminating nvngx_dlss.dll (310.9.16) with NGXCubinD3D11::Init after NGXCubinD3D12::Init -> EvaluateFeature BAD00001 every frame (UI only, black 3D world) and foreign-entry skip on sl.dlss_g.dll."
+      }
+    ],
+    "observed": {
+      "statusFile": "RTXMFG-Universal.status.json",
+      "gpuSelection": "Ada (SM89), gpuSelectionFailure=0",
+      "dlssSrRunning": true,
+      "dlssSrRenderResolution": "1706x1066",
+      "dlssSrOutputResolution": "2560x1600",
+      "applied": true,
+      "appliedMode": "fixed",
+      "appliedMultiplier": 3,
+      "actualFramesPresented": 3,
+      "dlssgStatus": 0,
+      "setOptionsCalls": 14663,
+      "getStateCalls": 14657,
+      "midpointReadyAtFirstCreate": true,
+      "backportReadyAtCreate": true,
+      "intervalLoggingEnabled": false,
+      "dlssNrEnabled": false
+    }
   }
 }

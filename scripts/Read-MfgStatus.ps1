@@ -10,6 +10,8 @@ param(
     [ValidateRange(1, 120)]
     [int] $MaximumAgeSeconds = 10,
 
+    [string[]] $AllowedProviderVersions = @('310.7.0', '310.9.16'),
+
     [switch] $Historical
 )
 
@@ -92,14 +94,32 @@ if ($state.restartRequired -or $state.streamlineRebuildRequired -or $state.pipel
     $reasons.Add('pipeline-needs-restart-or-rebuild')
 }
 if ($state.universalRouteFailure -ne 0) { $reasons.Add('unlock-route-failed') }
+$providerVersion = '{0}.{1}.{2}' -f $state.activeProviderVersionMajor, $state.activeProviderVersionMinor, $state.activeProviderVersionBuild
 if ($state.activeProviderPath -notmatch '(?i)[\\/]OptiScaler[\\/]streamline[\\/]nvngx_dlssg\.dll$' -or
-    $state.activeProviderVersionMajor -ne 310 -or
-    $state.activeProviderVersionMinor -ne 7 -or $state.activeProviderVersionBuild -ne 0) {
+    $providerVersion -notin $AllowedProviderVersions) {
     $reasons.Add('provider-does-not-match-tested-layout-and-version')
 }
-if ($state.intervalValidSamples -le 0 -or $state.intervalInvalidSamples -ne 0 -or
-    $state.intervalLastCount -ne ($ExpectedMultiplier - 1)) {
-    $reasons.Add('temporal-requests-do-not-match')
+$hasIntervalFlag = $null -ne $state.PSObject.Properties['intervalLoggingEnabled']
+$intervalLoggingEnabled = if ($hasIntervalFlag) { [bool] $state.intervalLoggingEnabled } else { $true }
+if ($intervalLoggingEnabled) {
+    if ($state.intervalValidSamples -le 0 -or $state.intervalInvalidSamples -ne 0 -or
+        $state.intervalLastCount -ne ($ExpectedMultiplier - 1)) {
+        $reasons.Add('temporal-requests-do-not-match')
+    }
+}
+else {
+    $setCalls = if ($null -ne $state.PSObject.Properties['setOptionsCalls']) { [long] $state.setOptionsCalls } else { 0 }
+    $getCalls = if ($null -ne $state.PSObject.Properties['getStateCalls']) { [long] $state.getStateCalls } else { 0 }
+    if ($setCalls -le 0 -or $getCalls -le 0) {
+        $reasons.Add('no-streamline-fg-activity')
+    }
+}
+$gpuSelectionFailure = if ($null -ne $state.PSObject.Properties['gpuSelectionFailure']) { [int] $state.gpuSelectionFailure } else { 0 }
+if ($gpuSelectionFailure -ne 0) {
+    $reasons.Add('gpu-selection-conflict')
+}
+if ($null -ne $state.PSObject.Properties['applied'] -and !$state.applied) {
+    $reasons.Add('options-not-applied')
 }
 if ($state.stateSampleAgeMs -lt 0 -or $state.stateSampleAgeMs -gt ($MaximumAgeSeconds * 1000)) {
     $reasons.Add('state-sample-too-old')
@@ -128,11 +148,14 @@ else {
     AppliedMultiplier = $state.appliedMultiplier
     FramesPresentedSinceQuery = $state.actualFramesPresented
     DlssgStatus = $state.dlssgStatus
+    GpuSelectionFailure = $gpuSelectionFailure
+    IntervalLoggingEnabled = $intervalLoggingEnabled
     TemporalSamples = $state.intervalValidSamples
     BaseFpsReported = $state.realFpsMilli / 1000.0
     OutputFpsReportedOrEstimated = $state.dlssFpsMilli / 1000.0
     FpsSampleAgeMs = $state.fpsSampleAgeMs
     Provider = $state.activeProviderPath
+    ProviderVersion = $providerVersion
     Reasons = @($reasons.ToArray())
     Limit = 'Telemetry only: independently verify provider hash/signature, NR dispatch, and image quality.'
 }
